@@ -35,15 +35,12 @@ Read only the references needed for the source and implementation language. Use 
 | `reference/canonical-stac-1.1.md` | Always. Normalize STAC core fields, extensions, links, media types, roles, and cloud locations. |
 | `reference/non-stac-and-file-tree-sources.md` | The source is XML, a non-STAC API, an object-store prefix, a COG directory, or another file tree. |
 | `reference/stac-protobuf-mapping.md` | Design the Tilebox schema and map canonical values into well-known messages or generated fields. |
-| [Enum fields](../tilebox-datasets/reference/enum-fields.md) | Define scalar/repeated vocabularies, ingest public strings, query membership, and evolve enums safely. |
-| `reference/python-converter.md` | Default implementation path. Use tilebox-python and its high-level semantic Assets API. |
+| [Enum fields rules](../tilebox-datasets/SKILL.md#enum-fields-rules) | Define scalar/repeated vocabularies, ingest public strings, query membership, and evolve enums safely. |
+| `reference/python-converter.md` | Default implementation path. Use `tilebox-python` (`AssetLocation.from_storage`, `AssetCollection`, direct `list[Asset]` ingest). |
 | `reference/go-converter.md` | The user explicitly requests Go, or an existing converter project is written in Go. Generate the dataset type and ingest it with tilebox-go. |
 | `reference/asset-profile-wire-format.md` | Low-level Asset profile optimization and wire encoding for Go only. Do not read for Python: `AssetCollection` handles this automatically. |
 | `reference/validation.md` | Test source validation, canonical semantics, compiled messages, query-back behavior, and full ingestion. |
-| `reference/examples/earth-search-sentinel-2.md` | Handle legacy Band arrays, source-priority alternates, and useful queryables. |
-| `reference/examples/optical-and-hyperspectral.md` | Match optical/hyperspectral edge cases such as scoped repairs, overlapping collections, or container Bands. |
-| `reference/examples/sar.md` | Match SAR/altimetry edge cases such as empty hrefs, cross-directory Assets, and Band-scoped frequencies. |
-| `reference/examples/authenticated-assets.md` | Model authenticated locations, Storage, and Authentication, including Copernicus Data Space patterns. |
+| `reference/provider-edge-cases.md` | Reusable edge-case rules for Earth Search legacy Band arrays, Satellogic/Wyvern/Tanager optical/hyperspectral, Umbra/Capella SAR/altimetry, and CDSE authenticated assets. |
 
 ## Workflow
 
@@ -72,7 +69,7 @@ Keep it concise and practical:
 - explain the mission or source program, what the dataset contains, coverage or cadence caveats, and the license, citing authoritative source links;
 - list available asset families, what each contains, and which product a user should choose for common workflows;
 - state where the bytes live, whether credentials or requester-pays access are required, and which HTTPS, S3, or other locations are available; and
-- include a small example that queries one datapoint, decodes it with `AssetCollection.from_datapoint(...)`, and reads or downloads an asset through `tilebox.storage.aio` when the dataset supports the canonical Assets API.
+- include a small example that queries one datapoint, decodes it with `AssetCollection.from_datapoint(...)`, and reads or opens an asset through `tilebox.storage.aio.Client().assets` when the dataset supports the canonical Assets API.
 
 Do not expose converter mechanics, field-mapping decisions, deduplication rules, skipped helper records, normalization details, validation notes, or other implementation-only facts. Mention source-specific subsets or places only when they help users understand scientific content or coverage. Verify links, asset names, access requirements, and quantitative mission claims against live data and authoritative documentation.
 

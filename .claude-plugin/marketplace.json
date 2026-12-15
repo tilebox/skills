@@ -18,6 +18,15 @@
       ]
     },
     {
+      "name": "storage",
+      "description": "Tilebox storage skill for BYO cloud buckets, local storage locations, tilebox-storage Python SDK, obstore, COGs, Zarr, and tbx:// asset links",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/storage/tilebox-storage"
+      ]
+    },
+    {
       "name": "datasets",
       "description": "Tilebox dataset skills for source ingestion, Earth observation and auxiliary-data selection, provider access, collections, datapoints, and schemas",
       "source": "./",
@@ -29,7 +38,7 @@
     },
     {
       "name": "workflows",
-      "description": "Tilebox workflow skills for writing, releasing, running, and automating Earth observation and geospatial processing, with managed environment variables and secrets",
+      "description": "Tilebox workflow skills for writing, caching, testing, releasing, running, and automating Earth observation and geospatial processing, with managed environment variables and secrets",
       "source": "./",
       "strict": false,
       "skills": [

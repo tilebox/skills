@@ -171,7 +171,7 @@ Establish vocabulary provenance before creation:
 - Record accepted values, normalization, unknown-value policy, and vocabulary-growth policy in the recipe. Fail or quarantine unknown values with source identity and path; do not map them silently to zero or `UNSPECIFIED`. Review and append valid additions through a separate schema update before ingestion resumes.
 - Repeated enums have set membership semantics and deduplicate values in first-occurrence order. They are unsuitable when multiplicity matters. Preserve source order unless the recipe explicitly defines a canonical order.
 
-Read [Enum fields](../../tilebox-datasets/reference/enum-fields.md) for the 100-value/128-code-point limits, scalar/list ingestion, CLI and SDK filters, and schema evolution. Do not create a shared enum registry or generate new well-known protobuf enum types for each vocabulary.
+Read [Enum fields rules](../../tilebox-datasets/SKILL.md#enum-fields-rules) for the 100-value/128-code-point limits, scalar/list ingestion, CLI and SDK filters, and schema evolution. Do not create a shared enum registry or generate new well-known protobuf enum types for each vocabulary.
 
 ## STAC Message Boundaries
 
