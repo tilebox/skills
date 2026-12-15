@@ -72,7 +72,7 @@ For each scalar/repeated enum the recipe uses, test observable behavior through 
 - For queryable repeated fields, use fixtures containing only A, only B, both, and neither. Assert exact IDs for contains-all, contains-any, and negation; negation must include empty lists. Scalar equality and null checks on repeated enums must fail. Unknown filter values must fail rather than return zero rows.
 - Assert Python repeated-enum results contain lists per row, not padded arrays, and that query output can be re-ingested. For Go, assert annotation-aware public values rather than generated `.String()` symbols.
 
-When testing an ingestor's vocabulary-update procedure, use a disposable dataset: append a value, refresh the schema/types, and ingest/query it. Verify a populated dataset rejects rename/reorder/removal. Never test breaking updates on production datasets. See [Enum fields](../../tilebox-datasets/reference/enum-fields.md) for CLI versus SDK empty-predicate differences.
+When testing an ingestor's vocabulary-update procedure, use a disposable dataset: append a value, refresh the schema/types, and ingest/query it. Verify a populated dataset rejects rename/reorder/removal. Never test breaking updates on production datasets. See [Enum fields rules](../../tilebox-datasets/SKILL.md#enum-fields-rules) for CLI versus SDK empty-predicate differences.
 
 ## Asset Accessibility
 

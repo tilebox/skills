@@ -98,7 +98,7 @@ Persist a deterministic `normalized record -> Tilebox collection(s)` routing fun
 1. **Canonical routing:** deduplicate repeated source discovery and ingest each source identity once into one canonical Tilebox collection. Use this when source collections are overlapping browsing/index views; retain useful memberships as fields.
 2. **Mirrored routing:** ingest the same source identity into multiple Tilebox collections when those distinct collection views are useful Tilebox partitions in their own right.
 
-Prefer canonical routing when source collections differ only by time or alternate labels. Do not reproduce “By Year” collections because Tilebox already has a temporal index. See the Wyvern pattern in `examples/optical-and-hyperspectral.md`.
+Prefer canonical routing when source collections differ only by time or alternate labels. Do not reproduce “By Year” collections because Tilebox already has a temporal index. See the Wyvern pattern in [provider edge cases](provider-edge-cases.md).
 
 ## Infer Fields And Types
 
