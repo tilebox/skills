@@ -80,8 +80,8 @@ If the project cannot implement and test that boundary safely, use Python for co
 Ingest the generated messages directly with tilebox-go:
 
 ```go
-client := datasets.NewClient()
-_, err := client.Datapoints.Ingest(ctx, collectionID, &datapoints, true)
+datasetsClient := datasets.NewClient(client.New())
+_, err := datasetsClient.Datapoints.Ingest(ctx, collectionID, &datapoints, true)
 if err != nil {
     return err
 }

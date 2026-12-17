@@ -36,7 +36,7 @@ Read only the references needed for the source and implementation language. Use 
 | `reference/non-stac-and-file-tree-sources.md` | The source is XML, a non-STAC API, an object-store prefix, a COG directory, or another file tree. |
 | `reference/stac-protobuf-mapping.md` | Design the Tilebox schema and map canonical values into well-known messages or generated fields. |
 | [Enum fields rules](../tilebox-datasets/SKILL.md#enum-fields-rules) | Define scalar/repeated vocabularies, ingest public strings, query membership, and evolve enums safely. |
-| `reference/python-converter.md` | Default implementation path. Use `tilebox-python` (`AssetLocation.from_storage`, `AssetCollection`, direct `list[Asset]` ingest). |
+| `reference/python-converter.md` | Default implementation path. Use `tilebox-python` (`Asset(primary="tbx://...")`, `AssetCollection`, direct `list[Asset]` ingest). |
 | `reference/go-converter.md` | The user explicitly requests Go, or an existing converter project is written in Go. Generate the dataset type and ingest it with tilebox-go. |
 | `reference/asset-profile-wire-format.md` | Low-level Asset profile optimization and wire encoding for Go only. Do not read for Python: `AssetCollection` handles this automatically. |
 | `reference/validation.md` | Test source validation, canonical semantics, compiled messages, query-back behavior, and full ingestion. |

@@ -2,7 +2,7 @@
 name: tilebox-workflow-automations
 description: "Manages scoped Tilebox workflow automations with the CLI and Python SDK. Use when creating, updating, pausing, deleting, listing, or inspecting cron or storage-event automations, selecting task scope, testing local storage watches, or submitting one-off CronTask or StorageEventTask triggers."
 license: MIT
-compatibility: Requires the tilebox CLI and $TILEBOX_API_KEY (or --api-key). Python examples require tilebox-workflows>=0.70.
+compatibility: Requires the tilebox CLI and $TILEBOX_API_KEY (or --api-key).
 metadata:
   author: tilebox
 ---
@@ -53,7 +53,7 @@ tilebox automation create "Daily scene processing" \
 
 tilebox automation create "Process arrivals" \
   --workflow . --task ProcessArrival --version v1.0 \
-  --storage-trigger 'incoming-bucket:incoming/**/*.tif' \
+  --storage-trigger 'incoming-bucket:incoming/**.tif' \
   --input-file args.json --disabled --json
 
 tilebox automation update <automation-id> --disabled=false --json
@@ -62,12 +62,13 @@ tilebox automation delete <automation-id> --json
 
 CLI rules:
 - Supply 1 to 32 triggers of one type (repeat `--cron-trigger` or `--storage-trigger`; never mix types). Cron defaults to UTC unless `CRON_TZ=` is prefixed. Storage notifications must already be configured (`tilebox-storage` / `tilebox docs search "storage set up notifications"`).
+- **Storage glob rules (`gobwas/glob`, `/` separator, case-sensitive):** `*` and `?` do not cross `/`. `**/*.tif` requires at least one `/` and does **not** match root-level `scene.tif` — use `**.tif` (or `**.{tif,tiff}`) to match both root and nested paths. Keep `StorageEventTask` handlers **idempotent** because cloud push delivery is at-least-once and may arrive out-of-order.
 - `update` preserves omitted fields including workflow scope; `--workflow ''` deliberately clears scope to unscoped (never clear scope to work around a failed lookup).
-- Passing any trigger flag on `update` replaces the **entire** trigger list. Pausing stops future triggers, not already-submitted jobs.
+- Passing any trigger flag on `update` replaces the **entire** trigger list. Pausing stops future triggers, not already-submitted jobs. Pass `--cancel-jobs` on `automation delete` (`cancel_jobs=True` in Python) only when active jobs from that automation should also be canceled.
 
-## Python `CronTask` And `StorageEventTask` (v0.70+)
+## Python `CronTask` And `StorageEventTask`
 
-In `tilebox-workflows>=0.70`, `StorageEventTask` exposes `self.trigger.storage_location_id` (`UUID`), `self.trigger.object_key` (`str`), and `self.trigger.type` (`StorageEventType`). Read bytes through `context.storage` (or `context.aio.storage`), not the removed `self.trigger.storage` / `self.trigger.location` attributes. Register storage triggers with `(storage_location_slug, glob_pattern)` tuples:
+`StorageEventTask` exposes `self.trigger.storage_location_id` (`UUID`), `self.trigger.object_key` (`str`), and `self.trigger.type` (`StorageEventType`). Read bytes through `context.storage` (or `context.aio.storage`). Register storage triggers with `(storage_location_slug, glob_pattern)` tuples:
 
 ```python
 from tilebox.workflows import Client, ExecutionContext
@@ -106,9 +107,9 @@ automations.create_cron_automation(
 automations.create_storage_event_automation(
     "process-arrivals",
     ProcessArrival(head_bytes=64),
-    triggers=[("incoming-bucket", "incoming/**/*.tif")],
+    triggers=[("incoming-bucket", "incoming/**.tif")],
     workflow="my-workflow-reference",
 )
 ```
 
-For one-off Python submission of a `StorageEventTask`, call `task.once(storage_location_id, object_key)` before `client.jobs().submit(...)`. After creating an automation, verify `prototype.workflow_id`, task identifier, triggers, disabled state, and cluster via `tilebox automation get <id> --json`.
+For one-off Python submission, call `task.once(trigger_time)` on a `CronTask`, or `task.once("incoming-bucket", "incoming/scene.tif")` on a `StorageEventTask` (accepts a storage location slug, `StorageLocation`, or `UUID`; `JobClient.submit()` resolves slugs automatically, while offline `TestRunner` requires a `StorageLocation` or `UUID`). After creating an automation, verify `prototype.workflow_id`, task identifier, triggers, disabled state, and cluster via `tilebox automation get <id> --json`.

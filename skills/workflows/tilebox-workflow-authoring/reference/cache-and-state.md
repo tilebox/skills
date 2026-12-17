@@ -1,6 +1,6 @@
 # Workflow Cache And State Boundaries
 
-## Configuring Caches On `Runner` (v0.70+)
+## Configuring Caches On `Runner`
 
 Configure a default cache (`cache=`) or multiple named caches (`caches={...}`) on `Runner(...)` or `client.runner(...)` (mutually exclusive — never pass both). Target types accepted directly or wrapped in `Cache(...)`: a saved Tilebox storage location slug (`str`) or `UUID`, a local `Path`, or a writable `obstore` store (`MemoryStore`, `LocalStore`, `S3Store`, etc.).
 
@@ -23,8 +23,6 @@ multi_runner = Runner(
     },
 )
 ```
-
-Do not use deprecated `JobCache` subclasses (`LocalFileSystemCache`, `InMemoryCache`, `ObstoreCache`, `AmazonS3Cache`, `GoogleStorageCache`, `AzureBlobCache`) or `context.job_cache`.
 
 ## Reading And Writing In Tasks
 
@@ -60,7 +58,7 @@ Async operations: `await cache.set(k, v)`, `await cache.get(k, default=..., *, t
 
 ### Raw `obstore` Escape Hatch (`open_store()`)
 
-For large binary or chunked intermediates (Zarr cubes, intermediate COGs, Parquet files), call `open_store()` on the **root** cache view (`store = context.cache.open_store()` or `store = await context.aio.cache.open_store()`). It returns a native `obstore` store scoped to `<prefix>/<YYYYMMDD>/<job-id>/<cache-name>/raw/` — isolated from `entries/` so `keys()`/`items()` never scan raw chunks.
+For large binary or chunked intermediates (Zarr cubes, intermediate COGs, Parquet files), call `open_store()` on the **root** cache view (`store = context.cache.open_store()` or `store = await context.aio.cache.open_store()`). It returns a native `obstore` store scoped to `<prefix>/<YYYYMMDD>/<job-id>/<cache-name>/raw/` (default `prefix="cache"`, pass `prefix=""` for bucket root) — isolated from `entries/` so `keys()`/`items()` never scan raw chunks, and bucket lifecycle rules can expire old `<YYYYMMDD>` job caches cleanly.
 
 ```python
 import zarr
@@ -73,7 +71,7 @@ group = zarr.open_group(store, path="mosaic.zarr", mode="a")
 
 - **`get(key)` raises `KeyError` without a default.** Unlike `dict.get`, `context.cache.get("missing")` raises `KeyError`. Pass an explicit default (`cache.get("missing", None, type=MyModel)`) whenever absence is expected.
 - **Pass `type=T` with `"msgspec"` (default codec).** `"msgspec"` supports everything valid as a `Task` field (dataclasses, `AssetCollection`, `Asset`, shapely, `odc.geo`, `TimeInterval`, `Path`, plus raw `bytes`). Without `type=T`, JSON payloads decode as plain `dict`/`list`.
-- **Opt-in `"cloudpickle"`:** Requires installing `cloudpickle` explicitly in `pyproject.toml`. Use only when all bucket writers are trusted and all workers share the same Python/package release. `"msgspec"` rejects cloudpickle blobs by design.
+- **Opt-in `"cloudpickle"` & custom `CacheCodec`:** `"cloudpickle"` requires installing `cloudpickle` explicitly in `pyproject.toml` and should be used only when all bucket writers are trusted and share the same Python/package release (`"msgspec"` rejects cloudpickle blobs by design). Custom `CacheCodec` objects need `dumps(value) -> bytes` and `loads(data) -> Any` (and optional `loads_typed(data, target_type)`).
 - **`open_store()` is root-only.** Nested `cache.group("x")` does not expose `open_store()`.
 - **Job-scoped and last-writer-wins:** Entries are scoped to `<job-id>` (retries and sibling tasks share them; different jobs do not). There is no distributed locking or automatic memoization — prefer one writer per key and enforce ordering with `depends_on`.
 - **Backend differences:** `del cache[k]` raises `KeyError` on missing keys for `LocalStore`/`MemoryStore`, but S3 `DeleteObject` succeeds idempotently. `MemoryStore` retains only the 32 most recently used jobs per cache per runner (use it for local dev/tests only).

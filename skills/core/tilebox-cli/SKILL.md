@@ -59,12 +59,12 @@ Use `jq -e` in shell pipelines when a missing field should fail immediately, and
 
 Tilebox documentation lives at `https://tilebox.com/docs` (the older `docs.tilebox.com` host redirects there). Prefer machine-readable retrieval over scraping HTML:
 
-1. **CLI search:** Run focused queries with product area and exact API or concept terms:
+1. **CLI search:** Run focused queries with product area and exact API or concept terms (optional `--section all|documentation|guides|sdks|api|changelog`):
    ```bash
    tilebox docs search "workflow cache open_store" --json
-   tilebox docs search "storage-location aws-s3 delegation" --json
+   tilebox docs search "storage-location aws-s3 delegation" --section guides --json
    ```
-2. **Docs indexes (`llms.txt`):** Fetch `https://tilebox.com/docs/llms.txt` for the complete page index, or a pillar manifest such as `/docs/datasets/llms.txt`, `/docs/storage/llms.txt`, `/docs/workflows/llms.txt`, or `/docs/cookbook/llms.txt` (once published).
+2. **Docs indexes (`llms.txt`):** Fetch `https://tilebox.com/docs/llms.txt` (complete page index), `/docs/llms-full.txt` (full corpus), or scoped pillar/API indexes such as `/docs/datasets/llms.txt`, `/docs/storage/llms.txt`, `/docs/workflows/llms.txt`, `/docs/cookbook/llms.txt`, and `/docs/api-reference/{python,go,cli}/llms.txt`.
 3. **Raw Markdown pages:** Append `.md` to any `/docs/...` URL or send `Accept: text/markdown` to read the clean generated Markdown directly.
 
 Use `tilebox agent-context` for CLI flags and JSON output shapes; use docs search and `.md` pages for SDK behavior, concepts, provider IAM guides, and cookbook examples.
@@ -106,10 +106,12 @@ Upgrade notes:
 - Respect intentionally pinned installations and managed environments before upgrading.
 - Remember to upgrade runner machines as well as the submitting machine; updating the local CLI does not update running managed runners.
 
-Manage installed Tilebox agent skills directly from the CLI:
+Manage installed Tilebox agent skills directly from the CLI (supports `--project`, `--agent <id>`, `--dry-run`, and `uninstall`):
 
 ```bash
 tilebox skills list-agents
 tilebox skills install
 tilebox skills update
 ```
+
+Run multiple concurrent instances of a direct SDK runner or local command with `tilebox parallel -n 3 -- uv run direct_runner.py` (for release runners, use `tilebox runner start -n <count>` directly). Inspect billing plans and usage with `tilebox account subscription --json` and `tilebox account usage --json`.
