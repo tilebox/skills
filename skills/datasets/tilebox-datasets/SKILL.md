@@ -48,13 +48,14 @@ Never ask the user to paste secrets into chat or place credentials in task input
 
 - **Kinds:** `temporal` (`time`, `id`, `ingestion_time` added automatically) or `spatiotemporal` (also adds `geometry`). Never include required fields in custom schema input; dataset kind cannot change even when empty.
 - **Custom fields:** `snake_case` names; types `string`, `bytes`, `bool`, `int32`, `int64`, `uint64`, `float64`, `Duration`, `Timestamp`, `UUID`, `Geometry`, `enum`, and well-known STAC messages (`Assets`, `Links`, `Storage`, `Authentication`). Default bounded integers (dimensions, counts, indices) to `int32` (ProtoJSON renders `int64` as strings). Always add `description` and `example_value` because they power automatic dataset docs.
-- **File assets (`tbx://` default):** Use `AssetLocation.from_storage(slug, path)` for files in a Tilebox storage location (requires only an `Assets` field, no `Storage`/`Authentication` registries). In Python, pass `list[Asset]` or `AssetCollection` directly to `"assets"` in `collection.ingest(...)`.
+- **File assets (`tbx://` default):** Pass plain `"tbx://<slug>/<path>"` URI strings directly to `Asset(primary=...)` for files in a Tilebox storage location (requires only an `Assets` field, no `Storage`/`Authentication` registries; use `AssetLocation` only when attaching STAC `storage_schemes`, `authentication_schemes`, or `alternate_name`). In Python, pass `list[Asset]` or `AssetCollection` directly to `"assets"` in `collection.ingest(...)`.
+- **Display title & limits:** Add `"roles": ["primary_title"]` on one human-readable string field (such as `stac_id`) for Console labels. Platform limits: 100 collections/dataset, 2 queryable `string` fields (≤1,024 chars), 64 filter expressions / 256 AST nodes / 8 nesting levels, and 8,192-datapoint auto-batched ingest/delete.
 - **Safe schema updates on non-empty datasets:** Append non-queryable fields, append new enum values at the end of an existing vocabulary, and update `name`/`summary`/`description`. Renaming, removing, retyping, reordering enum values, or changing queryability is rejected unless all collections (including restorable soft-deleted ones) are empty. Schema updates replace the full custom schema; always start from the current schema.
 - **Dataset description:** Treat `--description-file` as product documentation for data users (coverage, license, asset families, access, usage example).
 
 ## Enum Fields Rules
 
-Use `"type": "enum"` with `"enum_values": [...]` (and optional `"repeated": true`, `"queryable": true`) for closed vocabularies in new datasets; legacy hardcoded well-known enum types are deprecated for new fields.
+Use `"type": "enum"` with `"enum_values": [...]` (and optional `"repeated": true`, `"queryable": true`) for closed vocabularies.
 
 - **Limits & casing:** 1 to 100 unique nonempty public strings per field (<=128 Unicode code points), preserving exact spelling/case/punctuation. Enum fields do not consume the two-queryable-string allowance.
 - **API field naming:** Schema input uses `enum_values`; `tilebox dataset get --json` outputs `enumValues`. Always inspect `enumValues`, `repeated`, and `queryable` live before querying.
@@ -75,13 +76,21 @@ tilebox dataset find <slug> <datapoint-id> --json
 tilebox dataset generate --slug <slug> --out ./protogen --package tilebox.v1 --json
 ```
 
-Key CLI/Python query rules:
-- **Unbounded time queries (Python v0.70+):** `temporal_extent` (or either bound) may be omitted in `dataset.query()` for open-ended queries.
-- **Spatial extents:** Must be `Polygon` or `MultiPolygon` (or GeoJSON `Feature` wrapping one) in lon/lat; never combine `--spatial-extent` and `--spatial-extent-file`, or `--last` with `--after`/`--before`.
+Key CLI, Python, and Go query rules:
+- **Time filters:** Intervals are half-open `[start, end)` by default. Omit `temporal_extent` (or either bound: `(start, None)`, `(None, end)` in Python; zero `time.Time{}` in Go; omit `--after`/`--before`/`--last` in CLI) for open-ended queries. Pass a single timestamp for exact millisecond matching, or `TimeInterval(..., end_inclusive=True)` from `tilebox.datasets.query` for inclusive upper bounds.
+- **Spatial extents & filter modes (push containment server-side):** Pass a WGS84 `Polygon` or `MultiPolygon` (or GeoJSON `Feature` wrapping one); never combine `--spatial-extent` and `--spatial-extent-file`, or `--last` with `--after`/`--before`. Choose the spatial relation server-side instead of filtering with `shapely.contains` locally:
+  - `intersects` (default): datapoint overlaps the AOI.
+  - `geometry_contains_filter`: datapoint footprint completely encloses the AOI (e.g. a single scene covering a small site without mosaicking).
+  - `filter_contains_geometry`: AOI completely encloses the datapoint footprint.
+  - Coordinate system: `spherical` (default 3D S2) or `cartesian` (2D planar lat/lon).
+  - **Syntax:** Python `spatial_extent={"geometry": aoi, "mode": "geometry_contains_filter"}` (or `SpatialFilter` with optional `coordinate_system="spherical"|"cartesian"`); CLI `--spatial-extent-intersection-mode intersects|filter-contains-geometry|geometry-contains-filter` and `--spatial-extent-coordinate-system spherical|cartesian`; Go `datasets.WithSpatialExtentFilter(&query.SpatialFilter{Geometry: aoi, Mode: datasetsv1.SpatialFilterMode_SPATIAL_FILTER_MODE_GEOMETRY_CONTAINS_FILTER})`.
+  - **Complexity limits:** Query polygons allow at most **200 vertices/ring**, **5 sub-polygons** per `MultiPolygon`, and **4 holes** per polygon; simplify complex boundaries (`.simplify()`) before querying.
+- **Collections, ID lookups, and `skip_data`:** Omit `collections` on `dataset.query()` / CLI to query across all collections. Fetch a known UUID with `dataset.find(id)` / `collection.find(id)` (`GetInto` in Go). Pass `skip_data=True` (`datasets.WithSkipData()` in Go) to return only `time`, `id`, and `ingestion_time` at double page size (131,072) — ideal for counts, existence checks, and bulk `collection.delete(query_result)`.
 - **Python `filter=`:** Build one expression with `tilebox.datasets.field()` combined via `&`, `|`, `~` (parenthesize comparisons; never Python `and`/`or`/`not`). Three-valued logic excludes nulls on `!=` and `~` unless ORed with `.is_null()`.
-- **Lazy asset decoding (v0.69+):** `Assets`, `Links`, `Storage`, and `Authentication` columns return compact `LazyMessage` wrappers. `AssetCollection.from_datapoint(one_datapoint)` unwraps them automatically; pass exactly one scalar datapoint (via `iter_datapoints(data)` or `data.isel(time=0)`), never a multi-time dataset.
-- **Python Open Data discovery:** Print `client.datasets().open_data` (a `Group` is not iterable with `for ds in ...`), or use `tilebox dataset list --json`. Datasets clients share connection pools and no longer need `.close()` or context managers.
-- **Collections & idempotency:** Use `--if-not-exists` on `collection create`, `--if-missing-ok` on `collection delete`, and confirm before deleting collections (collections must be empty to delete).
+- **Lazy asset decoding:** `Assets`, `Links`, `Storage`, and `Authentication` columns return compact `LazyMessage` wrappers. `AssetCollection.from_datapoint(one_datapoint)` unwraps them automatically; pass exactly one scalar datapoint (via `iter_datapoints(data)` or `data.isel(time=0)`), never a multi-time dataset.
+- **Python Open Data discovery:** Print `client.datasets().open_data` (a `Group` is not iterable with `for ds in ...`), or use `tilebox dataset list --json`. Datasets clients share connection pools and do not need `.close()` or context managers.
+- **Go SDK:** Initialize with `datasets.NewClient(client.New())`. Use `QueryInto` / `QueryPage`; for custom enum strings, use `datasets.NewDatapointDescriptor(dataset)` + `datasets.UnmarshalDatapoint` (generated protobuf `.String()` emits enum symbols, not declared strings).
+- **Collections & idempotency:** Use `--if-not-exists` on `collection create` and `--if-missing-ok` on `collection delete`. Confirm before deleting collections — deleting a collection permanently removes all datapoints inside it.
 
 ## References
 

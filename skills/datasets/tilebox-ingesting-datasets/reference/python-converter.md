@@ -1,25 +1,26 @@
 # Python Converter
 
-Use `tilebox-python`'s semantic Assets API (`tilebox-datasets>=0.70`) as the default converter implementation. The converter authors complete semantic assets with absolute location paths/URIs and metadata; `AssetCollection` validates them and compiles the `Assets`, `Storage`, and `Authentication` fields.
+Use `tilebox-python`'s semantic Assets API as the default converter implementation. The converter authors complete semantic assets with absolute location paths/URIs and metadata; `AssetCollection` validates them and compiles the `Assets`, `Storage`, and `Authentication` fields.
 
 ## Author Semantic Assets
 
 Use:
 
-- `AssetLocation`: an absolute href plus applicable Storage and Authentication schemes, or `AssetLocation.from_storage(location_slug, path)` for files stored in a saved Tilebox storage location (`tbx://<slug>/<path>` — requires no `Storage` or `Authentication` registry entries);
+- plain URI strings (`"tbx://<slug>/<path>"`, `"https://..."`, `"s3://..."`) directly on `Asset.primary` and `Asset.alternates` whenever no STAC `storage_schemes`, `authentication_schemes`, or `alternate_name` metadata is needed (`asset.href` returns the primary URL string);
+- `AssetLocation`: an absolute href plus applicable Storage and Authentication schemes (or `alternate_name`) for external locations that need STAC registry metadata;
 - `Band`: semantic common, EO, Raster, Classification, and SAR metadata;
-- `Asset`: key, primary/alternate locations, media type, roles, Bands, and Asset-scoped metadata; and
+- `Asset`: key, primary/alternate locations, media type (`MediaType` or MIME string), roles, Bands, and Asset-scoped metadata; and
 - `AssetCollection`: one Item's validated mapping of asset keys to semantic Assets.
 
-For user-owned files in a Tilebox storage location, prefer `AssetLocation.from_storage`:
+For user-owned files in a Tilebox storage location, pass a `"tbx://<slug>/<path>"` URI string directly (requires no `Storage` or `Authentication` registry entries):
 
 ```python
-from tilebox.datasets.assets import Asset, AssetLocation
+from tilebox.datasets.assets import Asset, MediaType
 
 asset = Asset(
     key="mosaic",
-    primary=AssetLocation.from_storage("outputs", "runs/2026-12/scene.tif"),
-    media_type="image/tiff; application=geotiff; profile=cloud-optimized",
+    primary="tbx://outputs/runs/2026-12/scene.tif",
+    media_type=MediaType.CLOUD_OPTIMIZED_GEOTIFF,
     roles=frozenset({"data"}),
 )
 ```
@@ -62,7 +63,7 @@ Use current generated protobuf constructors for typed EO, Raster, Projection, SA
 
 ## Pass Semantic Assets Directly Or Compile Fields
 
-In `tilebox-datasets>=0.70`, `collection.ingest(...)` accepts `list[Asset]` or `AssetCollection` directly under `"assets"` (across record, columnar, DataFrame, and xarray inputs) and automatically populates sibling `storage` and `authentication` columns when external schemes are used:
+`collection.ingest(...)` accepts `list[Asset]` or `AssetCollection` directly under `"assets"` (across record, columnar, DataFrame, and xarray inputs) and automatically populates sibling `storage` and `authentication` columns when external schemes are used:
 
 ```python
 point = {

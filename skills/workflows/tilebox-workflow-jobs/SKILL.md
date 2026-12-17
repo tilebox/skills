@@ -15,19 +15,21 @@ Use this skill for `tilebox job` and `tilebox cluster`. Always pass `--json` in 
 
 ```bash
 tilebox job submit --workflow . --name <job-name> --task <task-name> --input '<json>' --json
-tilebox job list --last 7d --workflow <reference> --json
+tilebox job list --last 7d --workflow <reference> --state failed --json
+tilebox job list --last 24h --task-state failed,failed_optional --json
 tilebox job get <job-id> --json
+tilebox job task list <job-id> --parent <task-id> --json
 tilebox job task query <job-id> --state failed,failed_optional --json
 tilebox job wait <job-id> --stalled-timeout 5m --json
-tilebox job logs <job-id> --sort desc --limit 100 --include-runner-attributes --json
-tilebox job spans <job-id> --sort asc --limit 100 --include-runner-attributes --json
+tilebox job logs <job-id> --task <task-id> --level error,warning --include-runner-attributes --json
+tilebox job spans <job-id> --task <task-id> --sort asc --include-runner-attributes --json
 tilebox job retry <job-id> --json
 tilebox job cancel <job-id> --json
 tilebox cluster list --json
 tilebox cluster get <cluster-slug> --json
 ```
 
-Only pass `--wait` on `job submit` when a compatible runner is known to be active on the target cluster; otherwise submit and inspect with `job get`, `job task query`, `job logs`, and `job spans`.
+Only pass `--wait` on `job submit` when a compatible runner is known to be active on the target cluster; otherwise submit and inspect with `job get`, `job task query`, `job logs`, and `job spans`. `tilebox job wait` has no timeout while tasks are actively `RUNNING` and exits only if `SUBMITTED`/`STARTED` exceeds `--stalled-timeout` (default `1m`).
 
 ## Execution Scope Rules
 
@@ -71,8 +73,9 @@ For `CronTask` or `StorageEventTask` submissions (`--automation`), use `tilebox-
 
 ## Debugging And Recovery Flow
 
-1. Run `tilebox job get <job-id> --json` and check `state`, `execution_stats`, `task_summaries`, and `progress`.
-2. **Stuck queued:** Compare workflow scope, task name/major/minor version compatibility, cluster deployment (`tilebox cluster get <slug> --json`), and runner health/version.
-3. **Failed tasks:** Run `tilebox job task query <job-id> --state failed,failed_optional --json` to pinpoint failing task IDs, then inspect `tilebox job logs <job-id> --include-runner-attributes --json` and `tilebox job spans <job-id> --task <task-id> --include-runner-attributes --json`.
-4. **Missing/stale env vars or provider auth failures:** Inspect the execution cluster's effective variables (`tilebox-workflow-releases` → `reference/environments.md`).
-5. **Fix and retry:** Deploy a compatible release to the same workflow UUID and cluster (or fix cluster secrets), then run `tilebox job retry <job-id> --json` so completed tasks do not rerun. Run `tilebox job cancel <job-id> --json` when work should stop instead.
+1. Run `tilebox job get <job-id> --json` and check `state` (`SUBMITTED`, `STARTED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELED`), `execution_stats`, `task_summaries`, and `progress`.
+2. **Stuck queued:** Compare workflow scope, task name/major/minor version compatibility, cluster deployment (`tilebox cluster get <slug> --json`), runner health/version, and upstream dependencies (`tilebox job task list <job-id> --json`).
+3. **Failed tasks & stack traces:** Run `tilebox job task query <job-id> --state failed,failed_optional --json` to pinpoint failing task IDs across every DAG depth (`failed` and `failed_optional` are separate values). Pull full exception stack traces from `tilebox job spans <job-id> --task <task-id> --include-runner-attributes --json` (unhandled exceptions set `status_code == "STATUS_CODE_ERROR"` and attach an `exception` event with `exception.type`, `exception.message`, and `exception.stacktrace`), then inspect `tilebox job logs <job-id> --task <task-id> --include-runner-attributes --json`.
+4. **Python telemetry helpers:** Use `client.jobs().query_logs(job_id, task_id=..., level=...)` / `query_spans(job_id, task_id=...)` (both support `.to_pandas()` for bottleneck analysis) and `visualize(job_id)` / `display(job_id)` for SVG DAG rendering.
+5. **Missing/stale env vars or provider auth failures:** Inspect the execution cluster's effective variables (`tilebox-workflow-releases` → `reference/environments.md`).
+6. **Fix and retry:** Deploy a compatible release to the same workflow UUID and cluster (or fix cluster secrets), then run `tilebox job retry <job-id> --json` so completed tasks do not rerun. Run `tilebox job cancel <job-id> --json` when work should stop instead.

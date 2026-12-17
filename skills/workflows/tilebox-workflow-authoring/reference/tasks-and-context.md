@@ -1,13 +1,12 @@
 # Tasks, ExecutionContext, Scope, And Testing
 
-## `ExecutionContext` Surface (v0.70+)
+## `ExecutionContext` Surface
 
 Every task's `execute(self, context: ExecutionContext)` receives runner-authenticated clients and job-scoped caches automatically:
 
 - **Sync clients & cache:** `context.datasets` (`tilebox.datasets.Client`), `context.storage` (`tilebox.storage.Client`), `context.jobs` (`JobClient`), `context.cache` (`CacheView`), `context.caches` (`Mapping[str, CacheView]`).
 - **Async clients & cache (`context.aio`):** `context.aio.datasets`, `context.aio.storage`, `context.aio.cache`, `context.aio.caches`. (There is no `context.aio.jobs`.)
 - **Task metadata & observability:** `context.display` (read/write string label for logs and job graphs), `context.job_id` (`UUID`), `context.progress(label)` (`.add(n)` / `.done(n)`), `context.logger` (`.bind(...)`, `.info(...)`, `.exception(...)`), `context.tracer.span(name)`, `context.runner_context`.
-- Avoid deprecated `context.current_task` and `context.job_cache`.
 
 ## Native Serializable Task Input Types
 
@@ -17,12 +16,12 @@ Use existing native types directly instead of recreating wrapper dataclasses or 
 
 | Category | Supported native types |
 | --- | --- |
-| Python | Primitives, containers, unions, `Optional`, `Enum`, nested dataclasses, `TypedDict`, `datetime` (use timezone-aware), `date`, `time`, `timedelta`, `UUID`, `Decimal`, `bytes`, `Path`/`PurePath`, `ZoneInfo` |
-| Tilebox | `TimeInterval`, `IDInterval`, `SpatialFilter`, `AssetCollection`, `Asset` |
+| Python | Primitives, containers, unions, `Optional`, `Literal`, `Annotated`, `Enum`, nested dataclasses, `TypedDict`, `datetime` (use timezone-aware), `date`, `time`, `timedelta`, `UUID`, `Decimal`, `bytes`/`bytearray`, `Path`/`PurePath`, `ZoneInfo` |
+| Tilebox | `TimeInterval` / `IDInterval` (`tilebox.query` or `tilebox.datasets.query`), `SpatialFilter` (`tilebox.datasets.data.data_access`), `AssetCollection`, `Asset` |
 | Shapely | Geometry subclasses (points, polygons, multipolygons, collections) for CRS-free geometry |
 | ODC Geo | `Geometry`, `BoundingBox`, `CRS`, `GeoBox`, `GeoboxTiles`, `Index2d`, `Shape2d`, `Resolution`, `XY`, `AnchorEnum` |
 | Raster & projections | `pyproj.CRS`, `affine.Affine`, `rasterio.windows.Window`, `async_geotiff.Window` |
-| Protobuf | `protobuf-py` `Message` subclasses |
+| Protobuf | `protobuf-py` `Message` subclasses (single-field tasks serialize as binary protobuf; multi-field tasks serialize as JSON — for Python↔Go interop, match field names to Go `json:"..."` tags or use one shared protobuf `Message` field) |
 
 Serializers for optional libraries load lazily, so declare every imported library explicitly in `pyproject.toml` (`dependencies.md`).
 
@@ -41,11 +40,16 @@ class ProcessTile(Task):
         output_roi = self.tiles.roi[self.tile_index]
 ```
 
-## Versioning, Subtasks, And Scope
+## Versioning, Subtasks, Optional Branches, And Scope
 
 - Default `identifier()` is `(ClassName, "v0.0")`. Stable tasks override `@staticmethod def identifier() -> tuple[str, str]` with `vX.Y`. A runner at `v1.5` can execute `v1.3` tasks (minor = compatible); bump major for breaking input or behavior changes.
-- `context.submit_subtask(task, depends_on=..., cluster=..., max_retries=0, optional=False)` submits one child; `context.submit_subtasks([...], ...)` submits a homogeneous batch and returns `list[FutureTask]`. Prefer shared stage barriers over large pairwise `B[i] -> A[i]` chains.
+- `context.submit_subtask(task, depends_on=..., cluster=..., max_retries=0, optional=False)` submits one child; `context.submit_subtasks([...], ...)` submits a homogeneous batch and returns `list[FutureTask]`. `depends_on` only accepts sibling subtasks submitted in the same `execute()` call; downstream tasks wait until every upstream dependency **and its entire recursive subtree** finishes. Prefer shared stage barriers over large pairwise `B[i] -> A[i]` chains.
+- **Optional branches:** Marking a subtask `optional=True` turns its whole subtree into an optional branch. On failure (after retries exhaust), Tilebox marks the failing task `FAILED_OPTIONAL` and remaining queued tasks inside the closest optional ancestor `SKIPPED`, while sibling/downstream work outside that branch continues.
 - **Scope rules:** Release discovery stores unbound `(name, version)` pairs; execution binds the workflow UUID. Always submit workflow-project roots scoped (`--workflow .` / exact remote reference in CLI, or `client.jobs().submit(..., workflow=ref)` in Python — Python does not accept `"."`). `context.submit_subtask(s)` automatically inherits the executing parent's workflow scope; calling `context.jobs.submit(...)` starts a separate root job and needs its own explicit `workflow=`. Do not invent `workflow=` arguments on `submit_subtask(s)` or `Runner.connect_to`.
+
+## Shared Worker State (`RunnerContext`)
+
+For expensive once-per-worker initialization (ML models, DB pools), subclass `tilebox.workflows.data.RunnerContext` and pass `context=MyContext` to `Runner(...)`; tasks read it via `context.runner_context`. Under `--runtime-process-mode shared`, one `RunnerContext` is shared across threads, so keep shared objects read-only or thread-safe.
 
 ## Async Execution And Event Loops
 
@@ -81,7 +85,7 @@ assert storage.exists("outputs", "runs/mosaic.tif")
 ```
 
 - `TestRunner` round-trips every task through real serialization (catching >2048 B inputs and unsupported types immediately) and rejects unregistered tasks when `tasks=[...]` is provided.
-- Pass `storage=tmp_path` or `storage={"outputs": tmp_path}` to test against local directories, and pass `raise_on_failure=False` to assert failure/skip behavior.
+- Pass `storage=tmp_path` or `storage={"outputs": tmp_path}` to test against local directories, `runner_context=MyContext(...)` to test custom `RunnerContext` subclasses, `test_runner.context(display="...")` to unit-test helper functions directly, and `raise_on_failure=False` to assert failure/skip behavior.
 
 ## Runner Registration And Direct Runners
 

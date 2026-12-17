@@ -19,7 +19,7 @@ Use `context.aio.storage.assets.open_geotiff(asset)` (for dataset assets) or `co
 - **No implicit math:** `geotiff.read(window=...)` returns raw stored values; apply `asset.raster.scale` / `offset`, masks, alignment, and reprojection explicitly.
 - **Fall back to full download** only when a file is not cloud-optimized, lacks HTTP byte-range support, requires a local path for GDAL/non-COG formats (JP2/HDF/NetCDF/GRIB), or most bytes are needed.
 
-### Sentinel-2 L2A COG + SCL Alignment Pattern (v0.70+)
+### Sentinel-2 L2A COG + SCL Alignment Pattern
 
 RGB bands are 10 m while SCL is 20 m. Read them concurrently via `context.aio.storage.assets`, apply per-asset scale/offset, and reproject SCL onto the RGB pixel grid with nearest-neighbor resampling:
 

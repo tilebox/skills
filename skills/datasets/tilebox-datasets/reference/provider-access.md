@@ -10,7 +10,7 @@ Applies to `open_data.aws_earth.sentinel2` (`L2A`) and `open_data.aws_earth.sent
 
 - **Access:** Public unsigned S3 and HTTPS COG assets in AWS (not requester-pays; no AWS credentials needed).
 - **Authoritative links:** [AWS Sentinel-2 COGs](https://registry.opendata.aws/sentinel-2-l2a-cogs/), [AWS Sentinel-1](https://registry.opendata.aws/sentinel-1/), [Element 84 Earth Search](https://github.com/Element84/earth-search).
-- **Read pattern (v0.70+):** Decode one scalar datapoint with `AssetCollection.from_datapoint(datapoint)` and open via `storage.assets.open_geotiff(asset)` (use `context.aio.storage` inside async tasks or `tilebox.storage.aio.Client()` outside workflows):
+- **Read pattern:** Decode one scalar datapoint with `AssetCollection.from_datapoint(datapoint)` and open via `storage.assets.open_geotiff(asset)` (use `context.aio.storage` inside async tasks or `tilebox.storage.aio.Client()` outside workflows):
 
 ```python
 from tilebox.datasets.assets import AssetCollection
@@ -26,6 +26,14 @@ tile = await geotiff.read(window=window)
 
 - **CLI sanity check:** `aws s3 ls --no-sign-request s3://e84-earth-search-sentinel-data/ --region us-west-2`
 - Do not add AWS credentials to these workflows; `tilebox-storage` configures unsigned access automatically when locations carry no auth reference.
+
+## Microsoft Planetary Computer (Auto-Signed Public Azure)
+
+Applies to `open_data.planetary_computer.landsat`, `open_data.planetary_computer.modis`, and `open_data.planetary_computer.sentinel_5p_l2_enums`.
+
+- **Access:** Public Azure Blob Storage requiring short-lived Planetary Computer SAS tokens, no external account or requester-pays billing.
+- **Read pattern:** Decode datapoints with `AssetCollection.from_datapoint(datapoint)` and read via `storage.assets` (`open_geotiff`, `read_bytes`, `download`). `tilebox-storage` reads the dataset's STAC `signed_url` authentication metadata, fetches container-scoped SAS tokens automatically, caches them across assets in the same container, and refreshes them before expiry. Do not write manual Planetary Computer signing code.
+- **Format note:** COGs (Landsat, MODIS COGs) stream directly via `storage.assets.open_geotiff()`; NetCDF/HDF4 files (Sentinel-5P, MODIS HDF4) require `storage.assets.download()` to a local file before opening with `xarray` or GDAL.
 
 ## USGS Landsat On AWS (Requester-Pays)
 

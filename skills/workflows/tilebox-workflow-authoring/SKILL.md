@@ -2,7 +2,7 @@
 name: tilebox-workflow-authoring
 description: "Builds Python Tilebox workflows for Earth observation and geospatial processing, including satellite imagery queries, AOI and time-series pipelines, mosaics, spectral indices, classification, segmentation, change detection, and tiled ML or object detection. Use when implementing or modifying workflow tasks, caches, ExecutionContext clients, local TestRunner tests, or geospatial COG/Zarr/CRS processing code."
 license: MIT
-compatibility: Requires tilebox-workflows>=0.70 (and tilebox-datasets / tilebox-storage when used by the workflow).
+compatibility: Requires tilebox-workflows (and tilebox-datasets / tilebox-storage when used by the workflow).
 metadata:
   author: tilebox
 ---
@@ -52,9 +52,9 @@ class ProcessScene(Task):
 ```
 
 Key task rules:
-- Use `context.display` and `context.job_id` (deprecated `context.current_task` is superseded).
+- Use `context.display` and `context.job_id` for task labels and job metadata.
 - Use `context.datasets`, `context.storage`, `context.jobs`, and `context.aio.{datasets,storage,cache,caches}` instead of constructing standalone `Client()` instances inside tasks.
-- Use `context.cache` / `context.caches[name]` (and `context.aio.cache`) for job-scoped intermediate state and `open_store()` for raw Zarr/COG intermediates. Do not use deprecated `context.job_cache` or `LocalFileSystemCache`.
+- Use `context.cache` / `context.caches[name]` (and `context.aio.cache`) for job-scoped intermediate state and `open_store()` for raw Zarr/COG intermediates.
 - Use native Python, Tilebox, Shapely, `odc.geo`, `pyproj`, `affine`, `rasterio.windows.Window`, or `async_geotiff.Window` types directly as task fields rather than reinventing wrapper dataclasses (`reference/tasks-and-context.md`).
 - Keep `identifier()` unbound `(name, vX.Y)` — never encode org, workflow reference, or release ID into task names. Keep identifiers unchanged when copying templates.
 - Make retries re-entrant with deterministic output keys and overwrite-safe writes. Use `optional=True` only for non-critical branches.
@@ -71,10 +71,10 @@ Read only the references relevant to the task:
 
 | Reference | Use when |
 | --- | --- |
-| [reference/tasks-and-context.md](reference/tasks-and-context.md) | `ExecutionContext` clients, native serializable task field types, 2048 B limit, workflow scope rules, async event-loop rules, `TestRunner` local testing, and `Runner` / `load_cluster_environment`. |
+| [reference/tasks-and-context.md](reference/tasks-and-context.md) | `ExecutionContext` clients, native serializable task field types, 2048 B limit, optional branches, `RunnerContext` shared state, workflow scope rules, async event-loop rules, `TestRunner` local testing, and `Runner` / `load_cluster_environment`. |
 | [reference/cache-and-state.md](reference/cache-and-state.md) | Workflow Cache API (`Cache`, `context.cache` / `caches` / `aio.cache`, `"msgspec"` vs `"cloudpickle"`, typed `get(..., type=T)`, `.group()`, root-only `open_store()`) and state/artifact boundaries. |
 | [reference/dependencies.md](reference/dependencies.md) | `pyproject.toml` / `uv` packaging rules, keeping Tilebox packages current, declaring lazy optional task-input libraries, PyTorch CPU/GPU wheel indexes, and runner-local lazy model weight caches. |
-| [reference/geospatial-io.md](reference/geospatial-io.md) | COG vs Zarr format defaults, `async-geotiff` + `window_from_bounds`, `odc.geo.cog.write_cog`, Zarr v3 setup-once & non-overlapping region writes via `zarr.storage.ObjectStore`, and the v0.70 Sentinel-2 COG + SCL example. |
+| [reference/geospatial-io.md](reference/geospatial-io.md) | COG vs Zarr format defaults, `async-geotiff` + `window_from_bounds`, `odc.geo.cog.write_cog`, Zarr v3 setup-once & non-overlapping region writes via `zarr.storage.ObjectStore`, and the Sentinel-2 COG + SCL example. |
 | [reference/geospatial-processing.md](reference/geospatial-processing.md) | CRS & target grids with `odc.geo`, `always_xy=True`, nearest-neighbor QA/SCL resampling, explicit `dst_nodata`, non-square AOI debugging, mask polarity, timelapse stretches, SAR orbit/domain rules, and ML preprocessing. |
 | [reference/geospatial-task-graphs.md](reference/geospatial-task-graphs.md) | Required fanout patterns, small output-TIFF vs large granule/chunk mosaic sizing, sum+count distributed means, `GeoboxTiles`/`Index2d` task fields, and time-series/SAR/ML graph shapes. |
 
@@ -82,6 +82,6 @@ Read only the references relevant to the task:
 
 1. Every submitted task is registered on `runner`, identifiers/versions match, and root submissions for workflow projects are scoped (`--workflow .` or exact remote reference).
 2. Every serialized task input is <=2048 bytes and uses native types rather than wrapper dataclasses or raw arrays/dataframes/local paths.
-3. Tasks use `context.display`, `context.datasets`/`storage`/`aio`, and `context.cache` (not deprecated `current_task` or `job_cache`).
+3. Tasks use `context.display`, `context.datasets`/`storage`/`aio`, and `context.cache`.
 4. `TestRunner` tests pass for processing logic and task-graph wiring, `uv sync` succeeds with no editable/local paths, and `tilebox workflow build-release --json` discovers all tasks.
 5. For a live run, `task_summaries` match the planned fanout and aggregation stages (progress units and spans are not task fanout).

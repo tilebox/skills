@@ -117,11 +117,16 @@ tilebox workflow undeploy-release --target dev --json
 - Prefer an explicit `--release <uuid>` for production-like targets; use `--latest` only when appropriate for dev.
 - **Fixing failed jobs:** Keep the task identifier name and major version compatible (bump minor if needed), publish and deploy to the **same workflow UUID and cluster**, then run `tilebox job retry <job-id> --json` so completed upstream tasks do not rerun.
 
-## Dynamic Runners (`tilebox runner start`)
+## Dynamic Runners (`tilebox runner start`) And Containers
 
 ```bash
-tilebox runner start --cluster dev-cluster --log-level debug
+tilebox runner start --cluster dev-cluster -n 4 --log-level debug
+tilebox runner start --cluster dev-cluster -n 4 --runtime-process-mode shared
+tilebox runner start --cluster dev-cluster --stop-when-idling   # drain queue and exit (CI / batch / K8s Jobs)
 tilebox runner start --log-level debug   # default cluster
 ```
 
-Dynamic runners require `uv` on `PATH`, poll cluster deployments and resolved managed variables roughly every 10 seconds, extract artifacts, validate task discovery, and log to stderr (no `--json`). Managed runners bind unbound release task identifiers to each deployment's workflow UUID. First interrupt stops claiming new work and drains running tasks; second interrupt exits immediately.
+- Dynamic runners require `uv` on `PATH`, poll cluster deployments and resolved managed variables roughly every 10 seconds, extract artifacts, validate task discovery, and log to stderr (no `--json`). Managed runners bind unbound release task identifiers to each deployment's workflow UUID. First interrupt stops claiming new work and drains running tasks; second interrupt exits immediately.
+- **Process modes:** `-n <count>` defaults to `--runtime-process-mode isolated` (one Python process per concurrent slot); `--runtime-process-mode shared` runs threads/event loops in one process (ensure any custom `RunnerContext` is thread-safe).
+- **Container image:** Use the official multi-arch image `ghcr.io/tilebox/runner` (ships `tilebox`, `uv`, Python 3.12–3.14, GDAL, PROJ, GEOS, HDF5, NetCDF; defaults to `tilebox runner start` with `TILEBOX_API_KEY` and optional `TILEBOX_CLUSTER`; omits NVIDIA CUDA toolkit, so build CUDA workers from a CUDA base image).
+- **External OTLP / Axiom export:** If configuring `configure_otel_{logging,tracing}[_axiom]` at module level in `runner.py`, guard it behind `os.environ.get("AXIOM_API_KEY")` / `OTEL_*` so local `build-release` succeeds without deployment secrets.
