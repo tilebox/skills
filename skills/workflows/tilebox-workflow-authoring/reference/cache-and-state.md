@@ -2,24 +2,24 @@
 
 ## Configuring Caches On `Runner`
 
-Configure a default cache (`cache=`) or multiple named caches (`caches={...}`) on `Runner(...)` or `client.runner(...)` (mutually exclusive — never pass both). Target types accepted directly or wrapped in `Cache(...)`: a saved Tilebox storage location slug (`str`) or `UUID`, a local `Path`, or a writable `obstore` store (`MemoryStore`, `LocalStore`, `S3Store`, etc.).
+Configure a default cache (`cache=`) or multiple named caches (`caches={...}`) on `Runner(...)` or `client.runner(...)` (mutually exclusive — never pass both). Target types accepted directly or wrapped in `Cache(target, *, codec="msgspec")`: a `"tbx://<slug>"` or `"tbx://<slug>/<prefix>"` URI string, a storage location `UUID`, a local `Path`, or a writable `obstore` store (`MemoryStore`, `LocalStore`, `S3Store`, etc.). Bare slug strings like `"workflow-cache"` raise `ValueError`, and `Cache` has no `prefix=` parameter — encode any prefix directly in the `tbx://` URI.
 
 ```python
 from pathlib import Path
 from tilebox.workflows import Cache, Runner
 
-# Single default cache backed by a saved Tilebox storage location
-runner = Runner(tasks=[PlanScenes, ProcessScene], cache="workflow-cache")
+# Single default cache backed by a saved Tilebox storage location (use /cache on shared buckets)
+runner = Runner(tasks=[PlanScenes, ProcessScene], cache="tbx://workflow-cache/cache")
 
 # Local development cache backed by a directory
 local_runner = Runner(tasks=[PlanScenes, ProcessScene], cache=Path("./.cache"))
 
-# Multiple named caches with custom prefix or codec
+# Multiple named caches with distinct URI prefixes or codecs
 multi_runner = Runner(
     tasks=[PlanScenes, ProcessScene],
     caches={
-        "default": "workflow-cache",
-        "scratch": Cache("workflow-cache", prefix="tmp", codec="cloudpickle"),
+        "default": "tbx://workflow-cache/cache",
+        "scratch": Cache("tbx://workflow-cache/tmp", codec="cloudpickle"),
     },
 )
 ```
@@ -58,7 +58,7 @@ Async operations: `await cache.set(k, v)`, `await cache.get(k, default=..., *, t
 
 ### Raw `obstore` Escape Hatch (`open_store()`)
 
-For large binary or chunked intermediates (Zarr cubes, intermediate COGs, Parquet files), call `open_store()` on the **root** cache view (`store = context.cache.open_store()` or `store = await context.aio.cache.open_store()`). It returns a native `obstore` store scoped to `<prefix>/<YYYYMMDD>/<job-id>/<cache-name>/raw/` (default `prefix="cache"`, pass `prefix=""` for bucket root) — isolated from `entries/` so `keys()`/`items()` never scan raw chunks, and bucket lifecycle rules can expire old `<YYYYMMDD>` job caches cleanly.
+For large binary or chunked intermediates (Zarr cubes, intermediate COGs, Parquet files), call `open_store()` on the **root** cache view (`store = context.cache.open_store()` or `store = await context.aio.cache.open_store()`). It returns a native `obstore` store scoped to `<YYYYMMDD>/<job-id>/<cache-name>/raw/` directly beneath the target's path (no implicit `cache/` segment: `"tbx://results/cache"` writes under `cache/<YYYYMMDD>/...`, while `"tbx://results"` writes at the bucket root) — isolated from `entries/` so `keys()`/`items()` never scan raw chunks, and bucket lifecycle rules can expire old `<YYYYMMDD>` job caches cleanly.
 
 ```python
 import zarr
@@ -75,7 +75,7 @@ group = zarr.open_group(store, path="mosaic.zarr", mode="a")
 - **`open_store()` is root-only.** Nested `cache.group("x")` does not expose `open_store()`.
 - **Job-scoped and last-writer-wins:** Entries are scoped to `<job-id>` (retries and sibling tasks share them; different jobs do not). There is no distributed locking or automatic memoization — prefer one writer per key and enforce ordering with `depends_on`.
 - **Backend differences:** `del cache[k]` raises `KeyError` on missing keys for `LocalStore`/`MemoryStore`, but S3 `DeleteObject` succeeds idempotently. `MemoryStore` retains only the 32 most recently used jobs per cache per runner (use it for local dev/tests only).
-- **No `"default"` fallback:** Accessing `context.cache` when only named caches exist (without `"default"`) raises `NoCacheError`. All runners participating in a job must agree on cache names, targets, prefixes, and codecs.
+- **No `"default"` fallback:** Accessing `context.cache` when only named caches exist (without `"default"`) raises `NoCacheError`. All runners participating in a job must agree on cache names, targets, and codecs.
 
 ## Choosing The Right State Boundary
 
@@ -84,5 +84,5 @@ group = zarr.open_group(store, path="mosaic.zarr", mode="a")
 | **Task fields** | IDs, bounds, grid/window descriptors, small config, object/cache keys | <=2048 bytes total serialized; no arrays, dataframes, large GeoJSON, credentials, or local paths |
 | **Workflow `Cache` (`entries`)** | Selected scene metadata, `AssetCollection`s, compact reduction summaries, intermediate metrics | Job-scoped; logical keys without leading/trailing `/`, `..`, or `\\`; deterministic per-producer keys |
 | **Workflow `Cache` (`open_store()`)** | Job-scoped intermediate Zarr cubes, tiled rasters, binary intermediates | Root view only; Zarr non-overlapping region writes; lifecycle-cleanable via `<YYYYMMDD>/<job-id>` prefix |
-| **Saved storage location (`context.storage`)** | Final durable COGs, Zarr products, Parquet outputs, cross-job artifacts | Whole-bucket paths (`context.storage.write_bytes` / `upload` / `open_obstore`); deterministic overwrite-safe keys |
+| **Saved storage location (`context.storage`)** | Final durable COGs, Zarr products, Parquet outputs, cross-job artifacts | `tbx://<slug>/<path>` URIs or `context.storage[loc]` handles (`write_bytes` / `upload` / `open_obstore`); deterministic overwrite-safe keys |
 | **Runner-local cache (`~/.cache/...`)** | Large immutable ML checkpoints or static reference weights | Lazy-download on first use, validate checksum/size, never assume warm cache (`dependencies.md`) |

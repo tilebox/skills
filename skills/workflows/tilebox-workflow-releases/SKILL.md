@@ -96,10 +96,10 @@ clusters = ["dev-cluster"]
 - For `runner = "module:object"`, expose `runner` without starting it at import time:
 
 ```python
-from tilebox.workflows import Cache, Runner
+from tilebox.workflows import Runner
 from scene_qa.tasks import SceneQA, SomeSubtask
 
-runner = Runner(tasks=[SceneQA, SomeSubtask], cache=Cache("workflow-cache"))
+runner = Runner(tasks=[SceneQA, SomeSubtask], cache="tbx://workflow-cache/cache")
 ```
 
 ## Publish, Deploy, Undeploy, And Fix Failed Jobs

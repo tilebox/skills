@@ -87,8 +87,7 @@ class ProcessArrival(StorageEventTask):
 
     def execute(self, context: ExecutionContext) -> None:
         if self.trigger.type == StorageEventType.CREATED:
-            data = context.storage.read_bytes(
-                self.trigger.storage_location_id,
+            data = context.storage[self.trigger.storage_location_id].read_bytes(
                 self.trigger.object_key,
                 max_bytes=self.head_bytes,
             )
@@ -112,4 +111,4 @@ automations.create_storage_event_automation(
 )
 ```
 
-For one-off Python submission, call `task.once(trigger_time)` on a `CronTask`, or `task.once("incoming-bucket", "incoming/scene.tif")` on a `StorageEventTask` (accepts a storage location slug, `StorageLocation`, or `UUID`; `JobClient.submit()` resolves slugs automatically, while offline `TestRunner` requires a `StorageLocation` or `UUID`). After creating an automation, verify `prototype.workflow_id`, task identifier, triggers, disabled state, and cluster via `tilebox automation get <id> --json`.
+For one-off Python submission, call `task.once(trigger_time)` on a `CronTask`, or `task.once("tbx://incoming-bucket/incoming/scene.tif")` on a `StorageEventTask` (`JobClient.submit()`, `TestRunner`, and `InMemoryJobClient` resolve the slug automatically; `create_storage_event_automation` triggers still use `(slug, glob)` tuples). After creating an automation, verify `prototype.workflow_id`, task identifier, triggers, disabled state, and cluster via `tilebox automation get <id> --json`.

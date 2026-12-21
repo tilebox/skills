@@ -81,10 +81,11 @@ task_res = test_runner.run_task(ProcessTile(...))
 job_res = test_runner.run_job(BuildMosaic(...))
 assert job_res.state.name == "COMPLETED"
 assert len(job_res.get_tasks(ProcessTile)) == 4
-assert storage.exists("outputs", "runs/mosaic.tif")
+assert storage.exists("tbx://outputs/runs/mosaic.tif")
 ```
 
 - `TestRunner` round-trips every task through real serialization (catching >2048 B inputs and unsupported types immediately) and rejects unregistered tasks when `tasks=[...]` is provided.
+- `InMemoryStorage` mirrors `tilebox.storage.Client`: `exists("tbx://<slug>/<path>")`, `list_keys("tbx://<slug>[/<prefix>]")`, and `storage[slug]` handles all work in tests, and `TestRunner` resolves `StorageEventTask.once("tbx://...")` slugs automatically against `TestRunner(storage={"slug": ...})`.
 - Pass `storage=tmp_path` or `storage={"outputs": tmp_path}` to test against local directories, `runner_context=MyContext(...)` to test custom `RunnerContext` subclasses, `test_runner.context(display="...")` to unit-test helper functions directly, and `raise_on_failure=False` to assert failure/skip behavior.
 
 ## Runner Registration And Direct Runners
@@ -92,11 +93,11 @@ assert storage.exists("outputs", "runs/mosaic.tif")
 For release-based projects, expose a `Runner` object without starting it at import time:
 
 ```python
-from tilebox.workflows import Cache, Runner
+from tilebox.workflows import Runner
 
 runner = Runner(
     tasks=[BuildMosaic, ProcessTile, PublishSummary],
-    cache=Cache("workflow-cache"),
+    cache="tbx://workflow-cache/cache",
 )
 ```
 
