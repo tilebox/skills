@@ -12,7 +12,7 @@ Preserve essential encoding metadata on every output: CRS, affine transform, dty
 
 ## Reading COGs With `tilebox-storage` And `async-geotiff`
 
-Use `context.aio.storage.assets.open_geotiff(asset)` (for dataset assets) or `context.aio.storage.open_geotiff(location, path)` (for saved storage locations) with `window_from_bounds` for bounded HTTP/object-storage range reads.
+Use `context.aio.storage.assets.open_geotiff(asset)` (for dataset assets) or `context.aio.storage.open_geotiff("tbx://<slug>/<path>")` / `context.aio.storage[location].open_geotiff(path)` (for saved storage locations) with `window_from_bounds` for bounded HTTP/object-storage range reads.
 
 - **Read once per asset:** When the AOI window and temporaries fit memory, open each asset once and read the entire required window in one call. Never loop over small output blocks reading the same remote asset repeatedly; `async-geotiff` handles internal COG tiles and range coalescing.
 - **Bounds & CRS:** Bounds are `(west, south, east, north)`. Pass the CRS of those bounds to `window_from_bounds(..., crs=...)`.
@@ -86,7 +86,7 @@ masked_rgb = np.where(valid[..., None], rgb, np.nan)
 
 ## Zarr v3 For Cubes And Distributed Intermediates
 
-Compose Zarr directly over `obstore` using `zarr.storage.ObjectStore` backed by `context.cache.open_store()` (for job-scoped intermediates) or `context.storage.open_obstore(slug, write=True)` (for durable outputs):
+Compose Zarr directly over `obstore` using `zarr.storage.ObjectStore` backed by `context.cache.open_store()` (for job-scoped intermediates) or `context.storage.open_obstore("tbx://<slug>", write=True)` / `context.storage[slug].open_obstore(write=True)` (for durable outputs):
 
 ```python
 import xarray as xr

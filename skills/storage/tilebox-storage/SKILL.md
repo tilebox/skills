@@ -15,7 +15,7 @@ Use this skill for object storage access via `tilebox-storage` and `tilebox stor
 
 `tilebox.storage.Client` (sync) and `tilebox.storage.aio.Client` (async) expose two distinct surfaces:
 
-1. **Saved storage locations (top-level methods):** Read, write, and open native `obstore` stores for registered Tilebox storage locations by `(location, path)`.
+1. **Saved storage locations (top-level URI methods & location handles):** Read, write, and open native `obstore` stores by `"tbx://<slug>/<path>"` URI (or `"tbx://<slug>[/<prefix>]"` for `open_obstore`), or bind a location/prefix handle with `storage[location]` and `.dir(prefix)`.
 2. **Dataset assets (`client.assets` sub-client):** Read-only access to `Asset` objects decoded with `AssetCollection.from_datapoint(...)` (supports `tbx://`, `s3://`, `gs://`, `az://`, `abfs://`, `https://`, and `file://`).
 
 Inside workflow tasks, **use the runner-authenticated clients on `ExecutionContext`** (`context.storage` for sync tasks, `context.aio.storage` for async tasks) instead of constructing a new `Client()`. Outside workflows, instantiate `tilebox.storage.Client()` or `tilebox.storage.aio.Client()`; HTTP connection pools are shared automatically and clients do not need closing.
@@ -24,26 +24,31 @@ Inside workflow tasks, **use the runner-authenticated clients on `ExecutionConte
 
 ```python
 from pathlib import Path
-from tilebox.storage import Client
+from tilebox.storage import Client, parse_tbx_uri, tbx_uri
 
 storage = Client()  # or context.storage inside a sync Task
 
-# Read and write by (slug_or_uuid, bucket_relative_path)
-storage.write_bytes("outputs", "runs/2026-12/summary.json", b'{"ok": true}', content_type="application/json")
-storage.upload("outputs", "runs/2026-12/mosaic.tif", Path("mosaic.tif"))
-data = storage.read_bytes("outputs", "runs/2026-12/summary.json")
-storage.download("outputs", "runs/2026-12/mosaic.tif", Path("local.tif"))
+# Top-level methods take tbx://<slug>/<path> URIs; writes return the canonical tbx:// URI
+summary_uri = storage.write_bytes("tbx://outputs/runs/2026-12/summary.json", b'{"ok": true}', content_type="application/json")
+mosaic_uri = storage.upload("tbx://outputs/runs/2026-12/mosaic.tif", Path("mosaic.tif"))
+data = storage.read_bytes(summary_uri)
+storage.download(mosaic_uri, Path("local.tif"))
 
-# Native obstore store with automatic delegated credential renewal
-store = storage.open_obstore("outputs", write=True)
+# Or bind a location handle by slug or UUID (with lazy .dir(...) prefix views)
+run_dir = storage["outputs"].dir("runs/2026-12")
+run_dir.write_bytes("metrics.json", b'{"count": 4}', content_type="application/json")
+metrics_uri = run_dir.uri("metrics.json")  # "tbx://outputs/runs/2026-12/metrics.json"
 
-# Inspect locations and recent upload events
-locations = storage.locations()
-loc = storage.location("outputs")
+# Native obstore store with automatic delegated credential renewal (optional prefix scope)
+store = storage.open_obstore("tbx://outputs/runs/2026-12", write=True)  # or run_dir.open_obstore(write=True)
+
+# Inspect locations and recent upload events (metadata methods take bare slugs / UUIDs)
+locations = storage.list_locations()
+loc = storage.get_location_info("outputs")
 events = storage.list_events("outputs", limit=10)
 ```
 
-In async code (`tilebox.storage.aio.Client` or `context.aio.storage`), the same methods are `async` (`read_bytes`, `download`, `write_bytes`, `upload`, `open_obstore`, plus async `open_geotiff(location, path)`), while `iter_bytes(location, path)` returns an `AsyncIterator[bytes]` consumed with `async for`.
+In async code (`tilebox.storage.aio.Client` or `context.aio.storage`), top-level and `storage[location]` (`AsyncLocationStorage`) I/O methods are `async` (`read_bytes`, `download`, `write_bytes`, `upload`, `open_obstore`, plus async `open_geotiff(uri)` / `.open_geotiff(path)`), while `iter_bytes(uri)` / `.iter_bytes(path)` returns an `AsyncIterator[bytes]` consumed with `async for`. `.dir(path)` and `.uri(path)` stay synchronous.
 
 ### Dataset Assets (`client.assets`)
 
@@ -65,12 +70,13 @@ Pass `AssetAccessPolicy(preferred_schemes=("s3", "https"))` at client constructi
 
 ## Sharp Contracts And Gotchas
 
-- **`str` is always a slug; `UUID` is always an ID.** Passing a UUID-formatted string looks up a slug and fails. Convert UUID strings with `uuid.UUID(...)` when looking up by ID (such as `self.trigger.storage_location_id` in a `StorageEventTask`).
-- **Whole-bucket paths.** `StorageLocation.default_prefix` only sets the starting folder when browsing in the Console. All SDK object keys remain relative to the bucket root.
+- **`tbx://` URIs vs bare slugs and UUIDs.** Top-level object methods take `"tbx://<slug>/<path>"` (`open_obstore` also accepts `"tbx://<slug>"` or `"tbx://<slug>/<prefix>"`). Location handles (`storage[slug_or_uuid]`) and `get_location_info(slug_or_uuid)` accept a slug `str` or `UUID` — passing a UUID-formatted `str` looks up a slug and fails, so convert UUID strings with `uuid.UUID(...)` (or index `context.storage[self.trigger.storage_location_id]` directly in a `StorageEventTask`). `list_events(slug)` and `tbx_uri(slug, path)` require a bare slug.
+- **Never pass `tbx://` URIs to `Path` or `PurePosixPath`.** `PurePosixPath("tbx://slug/a/b")` collapses `//` to `tbx:/slug/a/b`. Use `parse_tbx_uri(uri)` (`-> (slug, PurePosixPath)`) and `tbx_uri(slug, path)`. Strict validation rejects empty segments (`//`), backslashes (`\`), leading or trailing `/`, `.`, `..`, `?`, `#`, and control characters.
+- **Whole-bucket paths and `.dir()` scoping.** `StorageLocation.default_prefix` only sets the starting folder when browsing in the Console; bucket paths stay relative to the bucket root unless scoped with `.dir(prefix)` or `"tbx://<slug>/<prefix>"`. `.dir()` accepts relative directory paths only (rejects `tbx://` URIs); read/write/`uri()` on a handle accept either a relative path or a matching `tbx://` URI strictly inside its prefix. On an `AsyncLocationStorage` created from a `UUID`, `.uri()` is sync and raises `ValueError` until `get_location_info`, `list_locations`, or a write has cached the `UUID -> slug` mapping.
 - **Pair sync/async `obstore` calls with the store type.** Always pair stores from `tilebox.storage.aio.Client.open_obstore()` with async `obstore` functions (`get_async`, `put_async`, `head_async`, `list(...).collect_async()`) — calling sync `obstore` functions on an async store blocks credential renewal when temporary tokens expire.
-- **`open_obstore(location, write=...)` permissions.** `write=None` (default) follows the location's configured access; `write=True` requires delegated writes (`allow_write=true` on the location); `write=False` requests read-only credentials for delegated modes. Read helpers request `write=False`. Static keys, `client_managed`, `anonymous`, and `local` permissions are not narrowed by the flag.
-- **Credential renewal.** Delegated sessions (AWS STS role, GCS impersonation, Azure user-delegation SAS, R2 temporary credentials) renew automatically via `obstore` (30 min read, 15 min read-write) bound to the location UUID. Static credentials do not auto-refresh; reopen the store after key rotation. Never fall back to ambient cloud credentials.
-- **Overwrite defaults:** `download()`, `write_bytes()`, and `upload()` overwrite by default (`overwrite=True`; `download` uses atomic replacement). Pass `overwrite=False` to raise `FileExistsError` / `AlreadyExistsError` when preserving existing targets.
+- **`open_obstore(uri, write=...)` permissions and reuse.** `write=None` (default) follows the location's configured access; `write=True` requires delegated writes (`allow_write=true` on the location); `write=False` requests read-only credentials for delegated modes. Read helpers reuse an already-cached writable/default store session before requesting a new read-only session; explicit `open_obstore(..., write=False)` always requests read-only. Prefix-scoped `open_obstore()` works on S3, GCS, Azure, and `LocalStore`, but raises `TypeError` on `MemoryStore`. Static keys, `client_managed`, `anonymous`, and `local` permissions are not narrowed by the flag.
+- **Credential renewal.** Delegated sessions (AWS STS role, GCS impersonation, Azure user-delegation SAS, R2 temporary credentials) renew automatically via `obstore` (30 min read, 15 min read-write) bound to the location UUID and shared across root and prefix-scoped clones. Static credentials do not auto-refresh; reopen the store after key rotation. Never fall back to ambient cloud credentials.
+- **Overwrite defaults and write return values:** `download()`, `write_bytes()`, and `upload()` overwrite by default (`overwrite=True`; `download` uses atomic replacement). `write_bytes()` and `upload()` return the canonical `"tbx://<slug>/<path>"` URI. Pass `overwrite=False` to raise `FileExistsError` / `AlreadyExistsError` when preserving existing targets.
 - **COG reads do not transform pixels.** `open_geotiff` + `read(window=...)` returns raw stored values; apply `asset.raster.scale`/`offset`, nodata/masks, alignment, and reprojection explicitly.
 - **Zarr v3 composes directly on `obstore`.** There is no `open_zarr()` wrapper. Pass the store from `open_obstore()` (or `resolved.store` from `storage.assets.resolve()`) straight into `zarr.storage.ObjectStore(store)` (or `context.cache.open_store()` for job-scoped intermediates). For georeferenced Zarr v3 outputs, write GeoZarr `proj`/`spatial`/`multiscales` metadata with `zarr-cm` (see `tilebox-workflow-authoring` → `reference/geospatial-io.md`).
 
