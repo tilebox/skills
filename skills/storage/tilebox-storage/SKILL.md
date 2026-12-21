@@ -72,7 +72,7 @@ Pass `AssetAccessPolicy(preferred_schemes=("s3", "https"))` at client constructi
 - **Credential renewal.** Delegated sessions (AWS STS role, GCS impersonation, Azure user-delegation SAS, R2 temporary credentials) renew automatically via `obstore` (30 min read, 15 min read-write) bound to the location UUID. Static credentials do not auto-refresh; reopen the store after key rotation. Never fall back to ambient cloud credentials.
 - **Overwrite defaults:** `download()`, `write_bytes()`, and `upload()` overwrite by default (`overwrite=True`; `download` uses atomic replacement). Pass `overwrite=False` to raise `FileExistsError` / `AlreadyExistsError` when preserving existing targets.
 - **COG reads do not transform pixels.** `open_geotiff` + `read(window=...)` returns raw stored values; apply `asset.raster.scale`/`offset`, nodata/masks, alignment, and reprojection explicitly.
-- **Zarr v3 composes directly on `obstore`.** There is no `open_zarr()` wrapper. Pass the store from `open_obstore()` (or `resolved.store` from `storage.assets.resolve()`) straight into `zarr.storage.ObjectStore(store)` (or `context.cache.open_store()` for job-scoped intermediates).
+- **Zarr v3 composes directly on `obstore`.** There is no `open_zarr()` wrapper. Pass the store from `open_obstore()` (or `resolved.store` from `storage.assets.resolve()`) straight into `zarr.storage.ObjectStore(store)` (or `context.cache.open_store()` for job-scoped intermediates). For georeferenced Zarr v3 outputs, write GeoZarr `proj`/`spatial`/`multiscales` metadata with `zarr-cm` (see `tilebox-workflow-authoring` → `reference/geospatial-io.md`).
 
 ## Referencing User-Owned Assets (`tbx://`)
 

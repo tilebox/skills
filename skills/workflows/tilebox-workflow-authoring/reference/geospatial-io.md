@@ -96,7 +96,14 @@ store = zarr.storage.ObjectStore(await context.aio.cache.open_store())
 
 # 1. Setup task creates schema once before fanout:
 root = zarr.open_group(store, path="cube.zarr", mode="w")
-arr = root.create_array("mosaic", shape=(bands, ny, nx), chunks=(bands, 512, 512), dtype="float32", fill_value=np.nan)
+arr = root.create_array(
+    "mosaic",
+    shape=(bands, ny, nx),
+    chunks=(bands, 512, 512),
+    dimension_names=("band", "y", "x"),
+    dtype="float32",
+    fill_value=np.nan,
+)
 
 # 2. Worker tasks write deterministic, non-overlapping regions:
 group = zarr.open_group(store, path="cube.zarr", mode="a")
@@ -110,3 +117,88 @@ patch = cube["mosaic"].isel(y=slice(y0, y1), x=slice(x0, x1)).load().to_numpy()
 - Initialize schema, dimensions, chunks, dtype, fill values, compressors, and CRS/grid attributes once in a setup stage; never let concurrent workers race to create arrays.
 - Align storage chunks to common worker write/read regions; avoid overlapping concurrent writes, tiny chunks, or scene-sized chunks.
 - Use direct `zarr` writes for concurrent region updates; use `xarray` for bounded labeled reads (always subset before `.load()` / `.to_numpy()`).
+
+### Georeferencing With GeoZarr (`zarr-cm`)
+
+Write Zarr v3 CRS and grid metadata with `zarr-cm` (`proj` + `spatial` conventions) mapped directly from `odc.geo.geobox.GeoBox` instead of ad-hoc `crs`/`transform` attributes or `geozarr-toolkit` (whose published PyPI release emits 404 draft `v1` schema URLs and colon-suffixed names). GeoZarr is still evolving, so keep `zarr-cm` as the source of truth for convention identifiers and schemas:
+
+```python
+from zarr_cm import insert_many, proj, spatial
+
+epsg = target.crs.to_epsg()
+root.attrs.update(
+    insert_many(
+        {"scale_factor": 0.0001},  # or use create_many({...}) with no custom attrs
+        {
+            "proj": proj.create(
+                code=f"EPSG:{epsg}" if epsg is not None else None,
+                wkt2=target.crs.to_wkt(),
+            ),
+            "spatial": spatial.create(
+                dimensions=["y", "x"],
+                transform=list(target.transform)[:6],
+                bbox=list(target.boundingbox),
+                shape=list(target.shape.yx),
+            ),
+        },
+    )
+)
+```
+
+- Match `spatial:dimensions` to each array's Zarr v3 `dimension_names` case-sensitively, in `[Y, X]` order. Do not pass `list(target.dims)` into `spatial:dimensions` unless you also pass `target.dims` to `dimension_names`, because `odc-geo` uses `("latitude", "longitude")` for geographic CRSs such as `EPSG:4326`.
+- Pass `spatial:transform` in Rasterio/`Affine` order `[a, b, c, d, e, f]` (`list(target.transform)[:6]` or `list(geotiff.transform)[:6]`), not GDAL `GetGeoTransform` `[c, a, b, f, d, e]`.
+- Declare `proj` and `spatial` once on the root group when all direct child arrays share one `GeoBox`; group inheritance covers direct child arrays only, not nested groups.
+- GeoZarr does not require explicit 1D `y`/`x` coordinate arrays, and reader support is still catching up (`rioxarray` currently checks for pre-v0.1 `"proj:"`/`"spatial:"` names and misses v0.1 `zarr-cm` attributes). Write explicit 1D coordinate arrays only when downstream consumers need `xarray` `.sel(x=..., y=...)` or `rioxarray`.
+
+### Multiscales Overview Pyramids
+
+When a Zarr v3 output needs multi-resolution overviews, write `multiscales` with `zarr-cm` over direct child arrays (`"0"`, `"1"`, `"2"`) built from `target.zoom_out(2**level)` instead of `ndpyramid` (Zarr v2) or `eopf-geozarr` (heavy EOPF/Dask converter):
+
+```python
+from zarr_cm import create_many, multiscales, proj, spatial
+
+layout = []
+for level in range(3):
+    gbox = target if level == 0 else target.zoom_out(2**level)
+    root.create_array(
+        str(level),
+        shape=(bands, gbox.shape.y, gbox.shape.x),
+        chunks=(1, 1024, 1024),
+        dimension_names=("band", "y", "x"),
+        dtype="uint16",
+        fill_value=0,
+    )
+    entry = {
+        "asset": str(level),
+        "transform": {
+            "scale": [1.0, 1.0] if level == 0 else [2.0, 2.0],
+            "translation": [0.0, 0.0],
+        },
+        "spatial:transform": list(gbox.transform)[:6],
+        "spatial:shape": list(gbox.shape.yx),
+    }
+    if level > 0:
+        entry["derived_from"] = str(level - 1)
+    layout.append(entry)
+
+epsg = target.crs.to_epsg()
+root.attrs.update(
+    create_many(
+        {
+            "proj": proj.create(
+                code=f"EPSG:{epsg}" if epsg is not None else None,
+                wkt2=target.crs.to_wkt(),
+            ),
+            "spatial": spatial.create(
+                dimensions=["y", "x"],
+                bbox=list(target.boundingbox),
+            ),
+            "multiscales": multiscales.create(layout=layout, resampling_method="average"),
+        }
+    )
+)
+```
+
+- Omit `spatial:transform` and `spatial:shape` from the root group when declaring `multiscales`; they move onto each `multiscales.layout` entry, leaving only `proj`, `spatial:dimensions`, `spatial:bbox`, and `multiscales` at root.
+- Set `entry["transform"]` (`scale`, `translation`) relative to `derived_from` (`[2.0, 2.0]` and `[0.0, 0.0]` at every derived level in a chained power-of-2 pyramid with pixel-corner registration), while `entry["spatial:transform"]` and `entry["spatial:shape"]` carry that level's absolute values.
+- Keep pyramid levels as direct child arrays so they inherit `proj` and `spatial:dimensions` from the root group; nested child groups must re-declare `proj` and `spatial`.
